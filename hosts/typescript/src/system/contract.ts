@@ -153,6 +153,8 @@ export interface PlatformAdapter {
   drainDecisions(node: string): ScheduleLog;
 }
 
+export const WS_CLIENT = Symbol.for("tear.ws.client");
+
 /** A failure with a protocol error kind (`unhooked-traffic`, `unhooked-time`, …). */
 export class SystemFailure extends Error {
   readonly kind: SystemErrorKind;

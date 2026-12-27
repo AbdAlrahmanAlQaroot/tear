@@ -338,6 +338,29 @@ describe("the client WebSocket", () => {
     }
   });
 
+  test("an in-band client socket is instanceof the global WebSocket on both engines", async () => {
+    for (const engine of ["node", "bun"] as const) {
+      const h = track(
+        drive(
+          js<null, { kind: string }>({
+            runtime: builtins(),
+            engine,
+            start: () => null,
+            act: () => {
+              const socket: unknown = new WebSocket("ws://server.tear.test/x");
+              class Sub extends WebSocket {}
+              return [socket instanceof WebSocket, socket instanceof Sub, ({} as unknown) instanceof WebSocket, (null as unknown) instanceof WebSocket];
+            },
+          }),
+          "client",
+        ),
+      );
+      ok(await h.open());
+      expect(ok(await h.act({ kind: "connect" })).result).toEqual([true, false, false, false]);
+      await h.close();
+    }
+  });
+
   test("terminate() is on Bun's global WebSocket only, and closes it with 1006 after the call returns", async () => {
     for (const engine of ["node", "bun"] as const) {
       for (const state of ["connecting", "open"] as const) {

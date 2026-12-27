@@ -31,7 +31,7 @@
 import { getEventListeners } from "node:events";
 import { createRequire } from "node:module";
 import { basename } from "node:path";
-import { SystemFailure } from "./contract.ts";
+import { SystemFailure, WS_CLIENT } from "./contract.ts";
 import { nodeLoader, setDeterministicRuntimeActive, syncBuiltinESMExports } from "./runtime-state.ts";
 import { raw, stashInternal } from "./raw.ts";
 import { installIntlWatchHooks, rawReflectApply, rawWeakMapDelete, rawWeakMapGet, rawWeakMapSet } from "./intl-watch.ts";
@@ -1803,6 +1803,12 @@ function install(s: HookState): Saved[] {
       return Reflect.construct(RawWebSocket, protocols === undefined ? [url] : [url, protocols], targetCtor);
     } as unknown as typeof WebSocket;
     Object.defineProperty(TearWebSocket, "prototype", { value: RawWebSocket.prototype, writable: false });
+    Object.defineProperty(TearWebSocket, Symbol.hasInstance, {
+      value(this: unknown, value: unknown): boolean {
+        if (Function.prototype[Symbol.hasInstance].call(this, value)) return true;
+        return this === TearWebSocket && typeof value === "object" && value !== null && WS_CLIENT in value;
+      },
+    });
     set(RawWebSocket.prototype, "constructor", TearWebSocket);
     for (const [k, v] of Object.entries({ CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 })) {
       Object.defineProperty(TearWebSocket, k, { value: v, enumerable: true });
