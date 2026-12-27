@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import http from "node:http";
 import { Readable } from "node:stream";
 import { js } from "../../src/js/index.ts";
-import { WsServer, WsSocket, wsModule } from "../../src/js/ws.ts";
+import { type TearServerWebSocket, WsServer, WsSocket, wsModule } from "../../src/js/ws.ts";
 import { builtins } from "../../src/builtins/index.ts";
 import type { Message } from "../../src/system/index.ts";
 import { wrapWs } from "../../src/system/hooks.ts";
@@ -311,6 +311,32 @@ describe("the client WebSocket", () => {
     const r = failed(await h.act({}));
     expect(r.error.kind).toBe("unhooked-traffic");
     expect(r.error.message).toContain("WebSocket to wss://push.example.com/socket");
+  });
+
+  test("binaryType follows the configured engine, and the runtime when js() gets none", async () => {
+    for (const engine of ["node", undefined] as const) {
+      const h = track(
+        drive(
+          js<{ s: WebSocket | null }, { kind: string }>({
+            runtime: builtins(),
+            engine,
+            start: () => ({ s: null }),
+            act: (app, a) => {
+              if (a.kind === "connect") {
+                app.s = new WebSocket("ws://server.tear.test/x");
+                if (engine === "node") expect("terminate" in app.s).toBe(false);
+                return app.s.binaryType;
+              }
+              return "ok";
+            },
+          }),
+          "client",
+        ),
+      );
+      ok(await h.open());
+      expect(ok(await h.act({ kind: "connect" })).result).toBe(engine === "node" ? "blob" : "nodebuffer");
+      await h.close();
+    }
   });
 });
 
@@ -1391,4 +1417,57 @@ describe("the ws package, shimmed", () => {
     ok(await hBun.deliver(ws.open("c/2", "c", "server", "ws://server.tear.test/bun")));
     expect(ok(await hBun.act({})).result).toBe(true);
   });
+
+  test("the on… attributes are enumerable, as ws 8 defines them", () => {
+    for (const name of ["onopen", "onmessage", "onerror", "onclose"]) {
+      expect(Object.getOwnPropertyDescriptor(WsSocket.prototype, name)?.enumerable).toBe(true);
+    }
+  });
+
+  test("an error event for an error without a message carries an empty message, as ws does", () => {
+    const sock = new WsSocket({ server: {} as TearServerWebSocket });
+    const log: unknown[] = [];
+    sock.addEventListener("error", (ev) => log.push((ev as ErrorEvent).message));
+    sock.emit("error", { code: "ECONNRESET" });
+    sock.emit("error", new Error("plain"));
+    expect(log).toEqual(["", "plain"]);
+  });
+
+  for (const state of ["connecting", "open"] as const) {
+    test(`terminating a client socket while ${state} closes with 1006 after the call returns, as ws does`, async () => {
+      const log: unknown[] = [];
+      let sock: WsSocket | null = null;
+      const h = track(
+        drive(
+          js<null, { kind: string }>({
+            runtime: builtins(),
+            start: () => null,
+            act: (_app, a) => {
+              if (a.kind === "connect") {
+                sock = new WsSocket("ws://server.tear.test/feed");
+                return null;
+              }
+              if (a.kind === "terminate") {
+                sock!.terminate();
+                sock!.on("error", () => log.push("error"));
+                sock!.addEventListener("close", (ev) => {
+                  const e = ev as CloseEvent;
+                  log.push([e.code, e.reason, e.wasClean]);
+                });
+                return null;
+              }
+              return log;
+            },
+          }),
+          "client",
+        ),
+      );
+      ok(await h.open());
+      ok(await h.act({ kind: "connect" }));
+      if (state === "open") ok(await h.deliver(ws.accept("client/0", "server", "client")));
+      const terminated = ok(await h.act({ kind: "terminate" }));
+      expect(json(terminated.out)).toEqual([{ conn: "client/0", from: "client", to: "server", kind: "reset", reason: "terminated" }]);
+      expect(ok(await h.act({ kind: "log" })).result).toEqual([...(state === "connecting" ? ["error"] : []), [1006, "", false]]);
+    });
+  }
 });
