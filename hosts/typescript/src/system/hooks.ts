@@ -31,13 +31,14 @@
 import { getEventListeners } from "node:events";
 import { createRequire } from "node:module";
 import { basename } from "node:path";
-import { SystemFailure, WS_CLIENT } from "./contract.ts";
+import { SystemFailure } from "./contract.ts";
 import { nodeLoader, setDeterministicRuntimeActive, syncBuiltinESMExports } from "./runtime-state.ts";
 import { raw, stashInternal } from "./raw.ts";
 import { installIntlWatchHooks, rawReflectApply, rawWeakMapDelete, rawWeakMapGet, rawWeakMapSet } from "./intl-watch.ts";
 import { RUNTIME, withoutCacheBuster } from "./thrown.ts";
 import { normalizeSignal } from "./signals.ts";
 import { capturedDetLibPath, hideShmEnv, isRing1Active, restoreShmEnv, tearShm } from "./tear-shm.ts";
+import { TearBunClientWebSocket, TearClientWebSocket } from "../js/ws.ts";
 import { captureContext, isGateBypassed, withoutGate } from "../builtins/async-boundary.ts";
 import {
   clearVirtualFsWatchers,
@@ -1806,7 +1807,12 @@ function install(s: HookState): Saved[] {
     Object.defineProperty(TearWebSocket, Symbol.hasInstance, {
       value(this: unknown, value: unknown): boolean {
         if (Function.prototype[Symbol.hasInstance].call(this, value)) return true;
-        return this === TearWebSocket && typeof value === "object" && value !== null && WS_CLIENT in value;
+        if (this !== TearWebSocket || typeof value !== "object" || value === null) return false;
+        if (value === TearBunClientWebSocket.prototype) return false;
+        for (let p = Object.getPrototypeOf(value); p !== null; p = Object.getPrototypeOf(p)) {
+          if (p === TearClientWebSocket.prototype) return true;
+        }
+        return false;
       },
     });
     set(RawWebSocket.prototype, "constructor", TearWebSocket);

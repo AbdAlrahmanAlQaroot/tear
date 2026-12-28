@@ -347,16 +347,37 @@ describe("the client WebSocket", () => {
             engine,
             start: () => null,
             act: () => {
-              const socket: unknown = new WebSocket("ws://server.tear.test/x");
+              const socket = new WebSocket("ws://server.tear.test/x");
               class Sub extends WebSocket {}
-              return [socket instanceof WebSocket, socket instanceof Sub, ({} as unknown) instanceof WebSocket, (null as unknown) instanceof WebSocket];
+              const throwing = new Proxy(
+                {},
+                {
+                  has: () => {
+                    throw new Error("has");
+                  },
+                },
+              );
+              const values: unknown[] = [
+                new Proxy({}, { has: () => true }),
+                throwing,
+                new Proxy(socket, { getPrototypeOf: () => null }),
+                Object.getPrototypeOf(socket),
+                { [Symbol.for("tear.ws.client")]: true },
+              ];
+              return [
+                (socket as unknown) instanceof WebSocket,
+                (socket as unknown) instanceof Sub,
+                ({} as unknown) instanceof WebSocket,
+                (null as unknown) instanceof WebSocket,
+                ...values.map((v) => v instanceof WebSocket),
+              ];
             },
           }),
           "client",
         ),
       );
       ok(await h.open());
-      expect(ok(await h.act({ kind: "connect" })).result).toEqual([true, false, false, false]);
+      expect(ok(await h.act({ kind: "connect" })).result).toEqual([true, false, false, false, false, false, false, false, false]);
       await h.close();
     }
   });

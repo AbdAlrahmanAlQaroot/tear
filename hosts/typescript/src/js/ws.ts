@@ -9,7 +9,7 @@
  * `bufferedAmount` is always 0.
  */
 import { EventEmitter } from "node:events";
-import { SystemFailure, WS_CLIENT } from "../system/contract.ts";
+import { SystemFailure } from "../system/contract.ts";
 import type { Body, Message, WireMessage } from "../system/protocol.ts";
 
 /** What the sockets need from the platform. */
@@ -307,8 +307,6 @@ export class TearClientWebSocket extends EventTarget {
     }
   }
 }
-
-Object.defineProperty(TearClientWebSocket.prototype, WS_CLIENT, { value: true });
 
 /** Adds Bun's `terminate()`. */
 export class TearBunClientWebSocket extends TearClientWebSocket {
